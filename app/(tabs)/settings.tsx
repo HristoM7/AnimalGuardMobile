@@ -15,13 +15,14 @@ import {
 
 import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme";
-import { loadDeviceSettings, saveDeviceSettings } from "@/src/lib/settings";
+import {
+  isValidNotifyEmail,
+  loadDeviceSettings,
+  normalizeNotifyEmail,
+  saveDeviceSettings,
+} from "@/src/lib/settings";
 
 const DEVICE_ID = process.env.EXPO_PUBLIC_DEVICE_ID || "icopi-001";
-
-function looksLikeEmail(s: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
-}
 
 function SectionCard({ children, bg, border }: { children: React.ReactNode; bg: string; border: string }) {
   return (
@@ -55,8 +56,8 @@ export default function SettingsScreen() {
   const [savedEmail, setSavedEmail] = useState<string | null>(null);
 
   const trimmedEmail = useMemo(() => email.trim(), [email]);
-  const emailInvalid = trimmedEmail.length > 0 && !looksLikeEmail(trimmedEmail);
-  const emailValid = trimmedEmail.length > 0 && looksLikeEmail(trimmedEmail);
+  const emailInvalid = trimmedEmail.length > 0 && !isValidNotifyEmail(trimmedEmail);
+  const emailValid = trimmedEmail.length > 0 && isValidNotifyEmail(trimmedEmail);
 
   async function load() {
     setLoading(true);
@@ -74,8 +75,8 @@ export default function SettingsScreen() {
   }
 
   async function save() {
-    const toSave = trimmedEmail.length ? trimmedEmail : null;
-    if (toSave && !looksLikeEmail(toSave)) {
+    const toSave = normalizeNotifyEmail(email);
+    if (toSave && !isValidNotifyEmail(toSave)) {
       Alert.alert("Невалиден имейл", "Моля въведи валиден имейл (напр. name@example.com).");
       return;
     }

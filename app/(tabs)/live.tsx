@@ -1,5 +1,6 @@
 import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme";
+import { DeviceSettingsWriteError, saveLivestreamEnabled } from "@/src/lib/settings";
 import { supabase } from "@/src/lib/supabase";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -117,33 +118,19 @@ export default function LiveStreamScreen() {
     const prev = liveEnabled;
     setLiveEnabled(value);
 
-    const { data: updatedRows, error: updErr } = await supabase
-      .from("device_settings")
-      .update({ livestream_enabled: value })
-      .eq("device_id", DEVICE_ID)
-      .select("device_id");
-
-    if (updErr) {
-      console.log("live update error", updErr);
-      Alert.alert("Грешка", "Не успях да запиша livestream_enabled.");
+    try {
+      await saveLivestreamEnabled(DEVICE_ID, value);
+    } catch (error) {
+      if (error instanceof DeviceSettingsWriteError && error.stage === "insert") {
+        console.log("live insert-on-save error", error.sourceError);
+        Alert.alert("Грешка", "Не успях да създам запис.");
+      } else {
+        console.log("live update error", error instanceof DeviceSettingsWriteError ? error.sourceError : error);
+        Alert.alert("Грешка", "Не успях да запиша livestream_enabled.");
+      }
       setLiveEnabled(prev);
       setSaving(false);
       return;
-    }
-
-    // ако няма ред -> insert (за всеки случай)
-    if (!updatedRows || updatedRows.length === 0) {
-      const { error: insErr } = await supabase
-        .from("device_settings")
-        .insert({ device_id: DEVICE_ID, livestream_enabled: value });
-
-      if (insErr) {
-        console.log("live insert-on-save error", insErr);
-        Alert.alert("Грешка", "Не успях да създам запис.");
-        setLiveEnabled(prev);
-        setSaving(false);
-        return;
-      }
     }
 
     // ако се включва live -> презарежда стрийма веднага

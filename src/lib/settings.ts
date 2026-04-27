@@ -4,12 +4,51 @@ export type DeviceSettings = {
   device_id: string;
   guard_enabled: boolean;
   notify_email: string | null;
+  livestream_enabled?: boolean | null;
 };
 
-/**
- * Loads settings for a device.
- * If no row exists yet, returns defaults (row will be created on Save).
- */
+type DeviceSettingsUpdate = Partial<Omit<DeviceSettings, "device_id">>;
+
+export class DeviceSettingsWriteError extends Error {
+  constructor(
+    public readonly stage: "update" | "insert",
+    public readonly sourceError: unknown
+  ) {
+    super(`Failed to ${stage} device settings`);
+    this.name = "DeviceSettingsWriteError";
+  }
+}
+
+export function normalizeNotifyEmail(notifyEmail: string | null): string | null {
+  const email = notifyEmail?.trim();
+  return email ? email : null;
+}
+
+export function isValidNotifyEmail(notifyEmail: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(notifyEmail.trim());
+}
+
+async function updateOrInsertDeviceSettings(
+  deviceId: string,
+  values: DeviceSettingsUpdate
+): Promise<void> {
+  const { data: updatedRows, error: updateError } = await supabase
+    .from("device_settings")
+    .update(values)
+    .eq("device_id", deviceId)
+    .select("device_id");
+
+  if (updateError) throw new DeviceSettingsWriteError("update", updateError);
+  if (updatedRows && updatedRows.length > 0) return;
+
+  const { error: insertError } = await supabase.from("device_settings").insert({
+    device_id: deviceId,
+    ...values,
+  });
+
+  if (insertError) throw new DeviceSettingsWriteError("insert", insertError);
+}
+
 export async function loadDeviceSettings(deviceId: string): Promise<DeviceSettings> {
   const { data, error } = await supabase
     .from("device_settings")
@@ -19,7 +58,6 @@ export async function loadDeviceSettings(deviceId: string): Promise<DeviceSettin
 
   if (error) throw error;
 
-  // No row yet -> defaults
   if (!data) {
     return {
       device_id: deviceId,
@@ -31,38 +69,22 @@ export async function loadDeviceSettings(deviceId: string): Promise<DeviceSettin
   return data as DeviceSettings;
 }
 
-/**
- * Saves (upserts) device settings.
- * Works even if the row doesn't exist yet.
- */
 export async function saveDeviceSettings(
   deviceId: string,
   guardEnabled: boolean,
   notifyEmail: string | null
 ): Promise<void> {
-  const email = notifyEmail && notifyEmail.trim() ? notifyEmail.trim() : null;
-
-  // 1) първо UPDATE (работи при политики само за update)
-  const { data: updatedRows, error: updErr } = await supabase
-    .from("device_settings")
-    .update({
-      guard_enabled: !!guardEnabled,
-      notify_email: email,
-    })
-    .eq("device_id", deviceId)
-    .select("device_id"); // важно: връща редове, за да знаем дали е обновило
-
-  if (updErr) throw updErr;
-
-  // ако е обновило ред -> приключваме
-  if (updatedRows && updatedRows.length > 0) return;
-
-  // 2) ако няма ред (0 обновени) -> INSERT
-  const { error: insErr } = await supabase.from("device_settings").insert({
-    device_id: deviceId,
+  await updateOrInsertDeviceSettings(deviceId, {
     guard_enabled: !!guardEnabled,
-    notify_email: email,
+    notify_email: normalizeNotifyEmail(notifyEmail),
   });
+}
 
-  if (insErr) throw insErr;
+export async function saveLivestreamEnabled(
+  deviceId: string,
+  livestreamEnabled: boolean
+): Promise<void> {
+  await updateOrInsertDeviceSettings(deviceId, {
+    livestream_enabled: livestreamEnabled,
+  });
 }
